@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STRATA — Structure Analysis Terminal</title>
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    :root {
+      --bg: #09090f;
+      --surface: #0f0f1a;
+      --surface2: #13131f;
+      --border: #1c1c2e;
+      --text: #dde0f0;
+      --muted: #5a5a7a;
+      --accent: #5f8aff;
+      --green: #3ddc97;
+      --red: #ff5060;
+      --gold: #f0c060;
+      --purple: #b482ff;
+      --font: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 12px; }
+
+    /* ── Top Bar ── */
+    #topbar {
+      height: 44px; display: flex; align-items: center; gap: 10px;
+      padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0; overflow-x: auto; white-space: nowrap;
+    }
+    #logo { font-size: 13px; font-weight: 800; letter-spacing: 5px; color: var(--accent); margin-right: 4px; }
+    #symbolInput {
+      width: 110px; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 4px 8px; border-radius: 4px;
+      font-family: var(--font); font-size: 12px; text-transform: uppercase;
+      outline: none; transition: border-color .15s;
+    }
+    #symbolInput:focus { border-color: var(--accent); }
+    .sep { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; }
+    .btn-group { display: flex; gap: 2px; }
+    .btn {
+      background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+      padding: 4px 10px; border-radius: 3px; cursor: pointer;
+      font-family: var(--font); font-size: 11px; transition: all .12s; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--text); }
+    .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.green { border-color: var(--green); color: var(--green); }
+    .btn.green.active { background: var(--green); color: #000; }
+    .btn.gold { border-color: var(--gold); color: var(--gold); }
+    .btn.gold.active { background: var(--gold); color: #000; }
+    .slider-wrap { display: flex; align-items: center; gap: 5px; }
+    .slider-wrap label { color: var(--muted); font-size: 10px; }
+    .slider-wrap span { color: var(--text); min-width: 28px; }
+    input[type=range] { width: 72px; accent-color: var(--accent); cursor: pointer; }
+
+    /* ── Main Layout ── */
+    #main { display: flex; height: calc(100vh - 44px - 24px); }
+
+    /* ── Chart Area ── */
+    #chart-wrap {
+      flex: 1; position: relative; min-width: 0;
+    }
+    #chart-container { position: absolute; inset: 0; }
+    #overlay {
+      position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    }
+    /* Click-to-add cursor */
+    #chart-wrap.adding { cursor: crosshair; }
+    #chart-wrap.adding #overlay { pointer-events: auto; }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      width: 272px; flex-shrink: 0; background: var(--surface);
+      border-left: 1px solid var(--border); display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .panel { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    .ptitle {
+      font-size: 9px; font-weight: 700; letter-spacing: 2.5px;
+      color: var(--muted); text-transform: uppercase; margin-bottom: 10px;
+    }
+
+    /* Position analysis */
+    #state-label {
+      font-size: 14px; font-weight: 700; margin-bottom: 10px;
+      color: var(--accent); letter-spacing: .5px;
+    }
+    .sr { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
+    .sl { color: var(--muted); }
+    .sv { font-weight: 600; }
+    .sv.up { color: var(--green); }
+    .sv.dn { color: var(--red); }
+    .sv.nt { color: var(--text); }
+
+    /* Channel bar */
+    #channel-wrap { margin: 10px 0 4px; }
+    #channel-bg {
+      height: 5px; background: var(--border); border-radius: 3px;
+      position: relative;
+    }
+    #channel-fill { height: 100%; background: var(--accent); border-radius: 3px; width: 50%; transition: width .3s; }
+    #channel-dot {
+      position: absolute; top: -4px; width: 13px; height: 13px;
+      background: #fff; border-radius: 50%; border: 2px solid var(--accent);
+      transform: translateX(-50%); left: 50%; transition: left .3s;
+    }
+    #channel-labels { display: flex; justify-content: space-between; font-size: 9px; color: var(--muted); margin-top: 5px; }
+
+    /* Zones list */
+    #zones-wrap { flex: 1; overflow-y: auto; }
+    #zones-wrap::-webkit-scrollbar { width: 3px; }
+    #zones-wrap::-webkit-scrollbar-thumb { background: var(--border); }
+    .zone-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 7px 14px; border-bottom: 1px solid var(--border);
+      cursor: pointer; transition: background .1s;
+    }
+    .zone-row:hover { background: var(--surface2); }
+    .zone-price { font-size: 12px; font-weight: 600; }
+    .zone-meta { font-size: 9px; color: var(--muted); margin-top: 1px; }
+    .badges { display: flex; gap: 3px; align-items: center; flex-shrink: 0; }
+    .badge {
+      font-size: 8px; font-weight: 800; letter-spacing: .5px;
+      padding: 2px 5px; border-radius: 3px;
+    }
+    .b-maj { background: rgba(240,192,96,.15); color: var(--gold); }
+    .b-loc { background: rgba(95,138,255,.15); color: var(--accent); }
+    .b-val { background: rgba(61,220,151,.15); color: var(--green); }
+    .b-inv { background: rgba(255,80,96,.15); color: var(--red); }
+
+    /* Journal */
+    #journal-wrap {
+      display: flex; flex-direction: column; padding: 10px 14px; gap: 8px;
+      border-top: 1px solid var(--border); flex-shrink: 0; max-height: 190px;
+    }
+    #journal-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    #journal-list::-webkit-scrollbar { width: 3px; }
+    #journal-list::-webkit-scrollbar-thumb { background: var(--border); }
+    .jentry { font-size: 10px; color: var(--muted); padding-bottom: 4px; border-bottom: 1px solid var(--border); line-height: 1.4; }
+    .jentry .jtime { color: var(--accent); margin-right: 5px; }
+    .jentry .jprice { color: var(--text); font-weight: 600; }
+    #journal-input { display: flex; gap: 5px; }
+    #noteInput {
+      flex: 1; background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 4px 7px; border-radius: 3px;
+      font-family: var(--font); font-size: 11px; outline: none;
+    }
+    #noteInput:focus { border-color: var(--accent); }
+
+    /* Status bar */
+    #statusbar {
+      height: 24px; display: flex; align-items: center; gap: 18px;
+      padding: 0 14px; background: var(--surface); border-top: 1px solid var(--border);
+      font-size: 10px; color: var(--muted); flex-shrink: 0;
+    }
+    #statusbar span { white-space: nowrap; }
+    .s-demo { color: var(--gold) !important; font-weight: 700; }
+    .s-live { color: var(--green) !important; }
+  </style>
+</head>
+<body>
+
+<!-- ─── Top Bar ─── -->
+<div id="topbar">
+  <span id="logo">STRATA</span>
+  <input id="symbolInput" type="text" value="SUIUSDT" spellcheck="false" autocomplete="off">
+  <div class="sep"></div>
+  <div class="btn-group" id="tf-buttons">
+    <button class="btn" data-tf="5m">5m</button>
+    <button class="btn" data-tf="15m">15m</button>
+    <button class="btn active" data-tf="1h">1h</button>
+    <button class="btn" data-tf="4h">4h</button>
+    <button class="btn" data-tf="1d">1d</button>
+  </div>
+  <div class="sep"></div>
+  <div class="slider-wrap">
+    <label>PIVOT K</label>
+    <input type="range" id="sliderK" min="2" max="15" value="5">
+    <span id="valK">5</span>
+  </div>
+  <div class="slider-wrap">
+    <label>ZONE%</label>
+    <input type="range" id="sliderTol" min="2" max="40" value="10">
+    <span id="valTol">1.0%</span>
+  </div>
+  <div class="sep"></div>
+  <button class="btn gold active" id="btnFib">FIB</button>
+  <button class="btn" id="btnManual">+ LEVEL</button>
+  <div class="sep"></div>
+  <button class="btn green" id="btnLive">LIVE</button>
+  <button class="btn" id="btnLoad">LOAD</button>
+</div>
+
+<!-- ─── Main ─── -->
+<div id="main">
+  <div id="chart-wrap">
+    <div id="chart-container"></div>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <div id="sidebar">
+
+    <!-- Position Analysis -->
+    <div class="panel">
+      <div class="ptitle">Position Analysis</div>
+      <div id="state-label">—</div>
+      <div class="sr"><span class="sl">Price</span><span class="sv nt" id="sv-price">—</span></div>
+      <div class="sr"><span class="sl">Resistance</span><span class="sv dn" id="sv-res">—</span></div>
+      <div class="sr"><span class="sl">Support</span><span class="sv up" id="sv-sup">—</span></div>
+      <div class="sr"><span class="sl">To Res</span><span class="sv nt" id="sv-dres">—</span></div>
+      <div class="sr"><span class="sl">To Sup</span><span class="sv nt" id="sv-dsup">—</span></div>
+      <div id="channel-wrap">
+        <div id="channel-bg">
+          <div id="channel-fill"></div>
+          <div id="channel-dot"></div>
+        </div>
+        <div id="channel-labels">
+          <span>SUP</span><span id="sv-pct">50%</span><span>RES</span>
+        </div>
+      </div>
+      <div class="sr" style="margin-top:6px"><span class="sl">Fib Level</span><span class="sv nt" id="sv-fib">—</span></div>
+      <div class="sr"><span class="sl">Momentum 6b</span><span class="sv nt" id="sv-mom">—</span></div>
+    </div>
+
+    <!-- Zones heading -->
+    <div style="padding:9px 14px 0; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:6px;">
+      <div class="ptitle" style="margin-bottom:0">Zones</div>
+      <span id="zone-count" style="font-size:9px;color:var(--muted)"></span>
+    </div>
+    <div id="zones-wrap"></div>
+
+    <!-- Journal -->
+    <div id="journal-wrap">
+      <div class="ptitle" style="margin-bottom:4px">Journal</div>
+      <div id="journal-list"></div>
+      <div id="journal-input">
+        <input id="noteInput" placeholder="Note this setup…">
+        <button class="btn" id="btnLog">LOG</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ─── Status Bar ─── -->
+<div id="statusbar">
+  <span id="s-sym">—</span>
+  <span id="s-tf">—</span>
+  <span id="s-candles">—</span>
+  <span id="s-zones">—</span>
+  <span id="s-updated">—</span>
+  <span id="s-demo" class="s-demo" style="display:none">⚠ DEMO DATA</span>
+  <span id="s-live" class="s-live" style="display:none">● LIVE</span>
+</div>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════
+const BINANCE = 'https://api.binance.com/api/v3/klines';
+const MAJOR_OF = { '1m':'15m','5m':'1h','15m':'4h','30m':'4h','1h':'1d','4h':'1d','1d':'1w','1w':'1M' };
+
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+let candles = [], majorCandles = [];
+let localZones = [], majorZones = [], allZones = [];
+let fibLevels = [];
+let manualLevels = [];
+let zoneOverrides = {};
+let journal = [];
+let currentSymbol = 'SUIUSDT';
+let currentTF = '1h';
+let showFib = true;
+let addingManual = false;
+let liveTimer = null;
+let isDemo = false;
+let chart, candleSeries;
+
+// ═══════════════════════════════════════════
+//  PERSISTENCE
+// ═══════════════════════════════════════════
+function saveState() {
+  try {
+    localStorage.setItem(`strata_${currentSymbol}_${currentTF}`, JSON.stringify({ zoneOverrides, manualLevels }));
+    localStorage.setItem('strata_journal', JSON.stringify(journal.slice(-100)));
+  } catch(_) {}
+}
+
+function loadStateForSymbol() {
+  try {
+    const d = JSON.parse(localStorage.getItem(`strata_${currentSymbol}_${currentTF}`) || '{}');
+    zoneOverrides = d.zoneOverrides || {};
+    manualLevels  = d.manualLevels  || [];
+  } catch(_) { zoneOverrides = {}; manualLevels = []; }
+  try {
+    journal = JSON.parse(localStorage.getItem('strata_journal') || '[]');
+  } catch(_) { journal = []; }
+}
+
+// ═══════════════════════════════════════════
+//  DATA FETCH
+// ═══════════════════════════════════════════
+async function fetchKlines(sym, interval, limit = 500) {
+  const url = `${BINANCE}?symbol=${encodeURIComponent(sym)}&interval=${interval}&limit=${limit}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  const raw = await r.json();
+  return raw.map(d => ({ t: d[0]/1000, o: +d[1], h: +d[2], l: +d[3], c: +d[4], v: +d[5] }));
+}
+
+function demoCandles(n = 300, base = 3.5) {
+  const out = [];
+  let p = base, t = Math.floor(Date.now()/1000) - n * 3600;
+  for (let i = 0; i < n; i++) {
+    const chg = (Math.random() - 0.488) * p * 0.018;
+    const o = p; p += chg;
+    const h = Math.max(o, p) + Math.random() * p * 0.006;
+    const l = Math.min(o, p) - Math.random() * p * 0.006;
+    out.push({ t, o, h, l: Math.max(0.0001, l), c: p, v: Math.random()*1e6 });
+    t += 3600;
+  }
+  return out;
+}
+
+async function loadData() {
+  const sym = (document.getElementById('symbolInput').value.trim().toUpperCase()) || 'SUIUSDT';
+  const tf = currentTF;
+  const majorTF = MAJOR_OF[tf] || '1d';
+
+  document.getElementById('s-sym').textContent = sym;
+  document.getElementById('s-tf').textContent = `${tf} / ${majorTF}`;
+
+  try {
+    [candles, majorCandles] = await Promise.all([
+      fetchKlines(sym, tf, 500),
+      fetchKlines(sym, majorTF, 300)
+    ]);
+    isDemo = false;
+    currentSymbol = sym;
+    document.getElementById('s-demo').style.display = 'none';
+  } catch(e) {
+    console.warn('Binance fetch failed, using demo data:', e);
+    candles = demoCandles(300, 3.5);
+    majorCandles = demoCandles(150, 3.5);
+    isDemo = true;
+    document.getElementById('s-demo').style.display = '';
+  }
+
+  document.getElementById('s-candles').textContent = candles.length + ' candles';
+  document.getElementById('s-updated').textContent = new Date().toLocaleTimeString();
+
+  loadStateForSymbol();
+  analyzeAndRender();
+}
+
+// ═══════════════════════════════════════════
+//  ANALYSIS ENGINE
+// ═══════════════════════════════════════════
+
+// Williams-fractal pivot detection
+function detectPivots(data, k) {
+  const highs = [], lows = [];
+  for (let i = k; i < data.length - k; i++) {
+    let isH = true, isL = true;
+    for (let j = i - k; j <= i + k; j++) {
+      if (j === i) continue;
+      if (data[j].h >= data[i].h) isH = false;
+      if (data[j].l <= data[i].l) isL = false;
+    }
+    if (isH) highs.push({ i, price: data[i].h });
+    if (isL) lows.push({ i, price: data[i].l });
+  }
+  return { highs, lows };
+}
+
+// Single-linkage clustering by price proximity
+function clusterIntoZones(points, tolPct, totalBars, zoneType) {
+  if (!points.length) return [];
+  const sorted = [...points].sort((a, b) => a.price - b.price);
+  const groups = [[sorted[0]]];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = groups[groups.length - 1];
+    const ref  = prev[prev.length - 1].price;
+    if (Math.abs(sorted[i].price - ref) / ref < tolPct) {
+      prev.push(sorted[i]);
+    } else {
+      groups.push([sorted[i]]);
+    }
+  }
+  return groups.map((pts, idx) => {
+    const prices  = pts.map(p => p.price);
+    const mean    = prices.reduce((a, b) => a + b, 0) / prices.length;
+    const lastBar = Math.max(...pts.map(p => p.i));
+    const recency = 1 - (totalBars - 1 - lastBar) / totalBars;
+    const strength= Math.min(5, Math.round(pts.length + recency * 1.5));
+    return {
+      id:       `${zoneType}_${idx}_${mean.toFixed(5)}`,
+      price:    mean,
+      lo:       Math.min(...prices),
+      hi:       Math.max(...prices),
+      touches:  pts.length,
+      recency,
+      strength,
+      type:     zoneType
+    };
+  }).filter(z => z.touches >= 2 || (zoneType === 'major' && z.recency > 0.6));
+}
+
+function buildZones() {
+  const k      = +document.getElementById('sliderK').value;
+  const tolPct = +document.getElementById('sliderTol').value / 1000;
+
+  // Local TF
+  const { highs: lH, lows: lL } = detectPivots(candles, k);
+  localZones = clusterIntoZones([...lH, ...lL], tolPct, candles.length, 'local');
+
+  // Major TF
+  const kM   = Math.max(2, Math.round(k * 0.7));
+  const tolM = tolPct * 1.4;
+  const { highs: mH, lows: mL } = detectPivots(majorCandles, kM);
+  majorZones = clusterIntoZones([...mH, ...mL], tolM, majorCandles.length, 'major');
+
+  // Deduplicate: local zones within 1.5× tolerance of a major zone are dropped
+  const filtered = localZones.filter(lz =>
+    !majorZones.some(mz => Math.abs(lz.price - mz.price) / mz.price < tolPct * 1.5)
+  );
+  allZones = [...majorZones, ...filtered];
+}
+
+function buildFib() {
+  if (candles.length < 10) return [];
+  const win = candles.slice(-140);
+  let hiIdx = 0, loIdx = 0;
+  for (let i = 1; i < win.length; i++) {
+    if (win[i].h > win[hiIdx].h) hiIdx = i;
+    if (win[i].l < win[loIdx].l) loIdx = i;
+  }
+  const hi  = win[hiIdx].h;
+  const lo  = win[loIdx].l;
+  const up  = loIdx < hiIdx;
+  const rng = hi - lo;
+  const ratios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618];
+  return ratios.map(r => ({
+    ratio: r,
+    price: up ? hi - rng * r : lo + rng * r,
+    label: r.toFixed(3)
+  }));
+}
+
+function runPositionAnalysis() {
+  if (!candles.length) return;
+  const price     = candles[candles.length - 1].c;
+  const validZones= allZones.filter(z => zoneOverrides[z.id] !== 'invalid');
+
+  let res = null, sup = null;
+  for (const z of validZones) {
+    if (z.price > price && (!res || z.price < res.price)) res = z;
+    if (z.price < price && (!sup || z.price > sup.price)) sup = z;
+  }
+
+  const pct = v => (((v - price) / price) * 100).toFixed(2) + '%';
+  const fmt = v => v.toLocaleString('en-US', { maximumFractionDigits: 4 });
+
+  let chanPct = 0.5;
+  if (res && sup) {
+    chanPct = Math.max(0, Math.min(1, (price - sup.price) / (res.price - sup.price)));
+  }
+
+  const inRes = res && price >= res.lo && price <= res.hi;
+  const inSup = sup && price >= sup.lo && price <= sup.hi;
+  let state = '—';
+  if      (inRes)         state = 'Testing Resistance';
+  else if (inSup)         state = 'Testing Support';
+  else if (chanPct > 0.82)state = 'Pressing Resistance';
+  else if (chanPct < 0.18)state = 'Pressing Support';
+  else if (chanPct >= 0.5)state = 'Upper Channel';
+  else                    state = 'Lower Channel';
+
+  let mom = 0;
+  if (candles.length > 7) {
+    mom = (price - candles[candles.length - 7].c) / candles[candles.length - 7].c * 100;
+  }
+
+  let nearFib = null;
+  for (const f of fibLevels) {
+    const d = Math.abs(f.price - price) / price;
+    if (d < 0.006 && (!nearFib || d < Math.abs(nearFib.price - price) / price)) nearFib = f;
+  }
+
+  // Update UI
+  document.getElementById('state-label').textContent = state;
+  document.getElementById('sv-price').textContent = fmt(price);
+  document.getElementById('sv-res').textContent   = res ? fmt(res.price) : '—';
+  document.getElementById('sv-sup').textContent   = sup ? fmt(sup.price) : '—';
+  document.getElementById('sv-dres').textContent  = res ? '+' + pct(res.price) : '—';
+  document.getElementById('sv-dsup').textContent  = sup ? pct(sup.price) : '—';
+  document.getElementById('channel-fill').style.width = (chanPct * 100) + '%';
+  document.getElementById('channel-dot').style.left   = (chanPct * 100) + '%';
+  document.getElementById('sv-pct').textContent   = Math.round(chanPct * 100) + '%';
+  document.getElementById('sv-fib').textContent   = nearFib ? nearFib.label : '—';
+  const momEl = document.getElementById('sv-mom');
+  momEl.textContent = mom.toFixed(3) + '%';
+  momEl.className = 'sv ' + (mom > 0 ? 'up' : 'dn');
+}
+
+// ═══════════════════════════════════════════
+//  CHART SETUP (lightweight-charts)
+// ═══════════════════════════════════════════
+function initChart() {
+  const container = document.getElementById('chart-container');
+  chart = LightweightCharts.createChart(container, {
+    layout: {
+      background:  { color: '#09090f' },
+      textColor:   '#5a5a7a',
+      fontSize:    11,
+    },
+    grid: {
+      vertLines:  { color: '#13131f' },
+      horzLines:  { color: '#13131f' },
+    },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    rightPriceScale: { borderColor: '#1c1c2e' },
+    timeScale:       { borderColor: '#1c1c2e', timeVisible: true, secondsVisible: false },
+    handleScroll:    true,
+    handleScale:     true,
+  });
+
+  candleSeries = chart.addCandlestickSeries({
+    upColor:        '#3ddc97',
+    downColor:      '#ff5060',
+    borderUpColor:  '#3ddc97',
+    borderDownColor:'#ff5060',
+    wickUpColor:    '#3ddc97',
+    wickDownColor:  '#ff5060',
+  });
+
+  // Resize observer
+  const ro = new ResizeObserver(() => {
+    chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+    drawOverlay();
+  });
+  ro.observe(container);
+
+  // Redraw overlay on pan/zoom
+  chart.timeScale().subscribeVisibleLogicalRangeChange(drawOverlay);
+  chart.subscribeCrosshairMove(drawOverlay);
+}
+
+function pushCandleData() {
+  if (!candles.length) return;
+  candleSeries.setData(candles.map(c => ({
+    time: c.t, open: c.o, high: c.h, low: c.l, close: c.c
+  })));
+  chart.timeScale().fitContent();
+}
+
+// ═══════════════════════════════════════════
+//  OVERLAY CANVAS (zones, fib, manual levels)
+// ═══════════════════════════════════════════
+function drawOverlay() {
+  const wrap = document.getElementById('chart-wrap');
+  const canvas = document.getElementById('overlay');
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  canvas.width  = w;
+  canvas.height = h;
+  const oc = canvas.getContext('2d');
+  oc.clearRect(0, 0, w, h);
+
+  if (!candleSeries || !candles.length) return;
+
+  const price   = candles[candles.length - 1].c;
+  // Approximate chart area width (exclude right price scale ~65px)
+  const chartW  = w - 65;
+
+  // ── Draw S/R Zones ──
+  for (const z of allZones) {
+    if (zoneOverrides[z.id] === 'invalid') continue;
+
+    const yMid = candleSeries.priceToCoordinate(z.price);
+    if (yMid === null) continue;
+
+    const isMajor = z.type === 'major';
+    const isRes   = z.price > price;
+    const isValid = zoneOverrides[z.id] === 'valid';
+
+    // Band height — use the actual lo/hi span, min 4px
+    const yHi   = candleSeries.priceToCoordinate(z.hi) ?? yMid - 4;
+    const yLo   = candleSeries.priceToCoordinate(z.lo) ?? yMid + 4;
+    const bTop  = Math.min(yHi, yMid - 3);
+    const bBot  = Math.max(yLo, yMid + 3);
+
+    // Band fill
+    if (isMajor) {
+      oc.fillStyle = 'rgba(240,192,96,0.08)';
+    } else {
+      oc.fillStyle = isRes ? 'rgba(255,80,96,0.07)' : 'rgba(61,220,151,0.07)';
+    }
+    oc.fillRect(0, bTop, chartW, bBot - bTop);
+
+    // Mid line
+    const lineColor = isMajor
+      ? 'rgba(240,192,96,0.55)'
+      : (isRes ? 'rgba(255,80,96,0.45)' : 'rgba(61,220,151,0.45)');
+    oc.strokeStyle = lineColor;
+    oc.lineWidth   = isMajor ? 1.5 : 1;
+    oc.setLineDash(isMajor ? [] : [5, 4]);
+    oc.beginPath(); oc.moveTo(0, yMid); oc.lineTo(chartW, yMid); oc.stroke();
+    oc.setLineDash([]);
+
+    // Right-side label
+    const labelColor = isMajor ? '#f0c060' : (isRes ? '#ff5060' : '#3ddc97');
+    oc.fillStyle = labelColor;
+    oc.font = '9px monospace';
+    oc.textAlign = 'left';
+    const tag = (isMajor ? 'MAJ ' : '') + (isValid ? '✓ ' : '') + z.price.toLocaleString('en-US',{maximumFractionDigits:4});
+    oc.fillText(tag, chartW + 3, yMid + 3);
+  }
+
+  // ── Draw Fib Levels ──
+  if (showFib) {
+    for (const f of fibLevels) {
+      const y = candleSeries.priceToCoordinate(f.price);
+      if (y === null || y < 0 || y > h) continue;
+      oc.strokeStyle = 'rgba(180,130,255,0.28)';
+      oc.lineWidth   = 1;
+      oc.setLineDash([2, 7]);
+      oc.beginPath(); oc.moveTo(0, y); oc.lineTo(chartW, y); oc.stroke();
+      oc.setLineDash([]);
+      oc.fillStyle = 'rgba(180,130,255,0.6)';
+      oc.font = '9px monospace';
+      oc.textAlign = 'left';
+      oc.fillText(f.label, chartW + 3, y - 2);
+    }
+  }
+
+  // ── Draw Manual Levels ──
+  for (const ml of manualLevels) {
+    const y = candleSeries.priceToCoordinate(ml.price);
+    if (y === null || y < 0 || y > h) continue;
+    oc.strokeStyle = 'rgba(255,255,80,0.55)';
+    oc.lineWidth   = 1.5;
+    oc.setLineDash([7, 4]);
+    oc.beginPath(); oc.moveTo(0, y); oc.lineTo(chartW, y); oc.stroke();
+    oc.setLineDash([]);
+    oc.fillStyle = '#ffff50';
+    oc.font = '9px monospace';
+    oc.textAlign = 'left';
+    oc.fillText('⊕ ' + ml.price.toLocaleString('en-US',{maximumFractionDigits:4}), chartW + 3, y - 2);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  ZONES LIST (sidebar)
+// ═══════════════════════════════════════════
+function renderZonesList() {
+  const price  = candles.length ? candles[candles.length - 1].c : 0;
+  const panel  = document.getElementById('zones-wrap');
+  const sorted = [...allZones].sort((a, b) => b.price - a.price);
+  panel.innerHTML = '';
+
+  for (const z of sorted) {
+    const ov    = zoneOverrides[z.id];
+    const isRes = z.price > price;
+    const dist  = ((z.price - price) / price * 100);
+    const row   = document.createElement('div');
+    row.className = 'zone-row';
+
+    row.innerHTML = `
+      <div>
+        <div class="zone-price" style="color:${isRes ? 'var(--red)' : 'var(--green)'}">
+          ${z.price.toLocaleString('en-US',{maximumFractionDigits:4})}
+        </div>
+        <div class="zone-meta">
+          ${dist >= 0 ? '+' : ''}${dist.toFixed(2)}% &middot; ${z.touches}T &middot; S${z.strength}
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge ${z.type === 'major' ? 'b-maj' : 'b-loc'}">${z.type === 'major' ? 'MAJ' : 'LOC'}</span>
+        ${ov === 'valid'   ? '<span class="badge b-val">✓</span>' : ''}
+        ${ov === 'invalid' ? '<span class="badge b-inv">✗</span>' : ''}
+      </div>
+    `;
+
+    row.addEventListener('click', () => {
+      if      (!ov)             zoneOverrides[z.id] = 'valid';
+      else if (ov === 'valid')  zoneOverrides[z.id] = 'invalid';
+      else                      delete zoneOverrides[z.id];
+      saveState();
+      drawOverlay();
+      runPositionAnalysis();
+      renderZonesList();
+    });
+
+    panel.appendChild(row);
+  }
+
+  document.getElementById('zone-count').textContent =
+    allZones.length + ' zones (' + majorZones.length + ' maj)';
+  document.getElementById('s-zones').textContent =
+    allZones.length + ' zones';
+}
+
+// ═══════════════════════════════════════════
+//  JOURNAL
+// ═══════════════════════════════════════════
+function renderJournal() {
+  const list = document.getElementById('journal-list');
+  list.innerHTML = '';
+  const recent = [...journal].reverse().slice(0, 15);
+  for (const e of recent) {
+    const div = document.createElement('div');
+    div.className = 'jentry';
+    div.innerHTML = `<span class="jtime">${e.time}</span><span class="jprice">${e.price}</span> ${e.sym}/${e.tf} — ${e.note}`;
+    list.appendChild(div);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  ORCHESTRATION
+// ═══════════════════════════════════════════
+function analyzeAndRender() {
+  buildZones();
+  fibLevels = buildFib();
+  pushCandleData();
+  drawOverlay();
+  runPositionAnalysis();
+  renderZonesList();
+  renderJournal();
+}
+
+// ═══════════════════════════════════════════
+//  EVENT LISTENERS
+// ═══════════════════════════════════════════
+document.querySelectorAll('[data-tf]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-tf]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTF = btn.dataset.tf;
+    loadData();
+  });
+});
+
+document.getElementById('sliderK').addEventListener('input', function() {
+  document.getElementById('valK').textContent = this.value;
+  if (candles.length) {
+    buildZones();
+    drawOverlay();
+    runPositionAnalysis();
+    renderZonesList();
+  }
+});
+
+document.getElementById('sliderTol').addEventListener('input', function() {
+  document.getElementById('valTol').textContent = (this.value / 10).toFixed(1) + '%';
+  if (candles.length) {
+    buildZones();
+    drawOverlay();
+    runPositionAnalysis();
+    renderZonesList();
+  }
+});
+
+document.getElementById('btnFib').addEventListener('click', function() {
+  showFib = !showFib;
+  this.classList.toggle('active', showFib);
+  drawOverlay();
+});
+
+document.getElementById('btnManual').addEventListener('click', function() {
+  addingManual = !addingManual;
+  this.classList.toggle('active', addingManual);
+  document.getElementById('chart-wrap').classList.toggle('adding', addingManual);
+});
+
+document.getElementById('overlay').addEventListener('click', function(e) {
+  if (!addingManual || !candleSeries) return;
+  const rect  = this.getBoundingClientRect();
+  const y     = e.clientY - rect.top;
+  const price = candleSeries.coordinateToPrice(y);
+  if (price === null) return;
+  manualLevels.push({ id: Date.now(), price });
+  addingManual = false;
+  document.getElementById('btnManual').classList.remove('active');
+  document.getElementById('chart-wrap').classList.remove('adding');
+  saveState();
+  drawOverlay();
+});
+
+document.getElementById('btnLive').addEventListener('click', function() {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+    this.classList.remove('active');
+    document.getElementById('s-live').style.display = 'none';
+  } else {
+    this.classList.add('active');
+    document.getElementById('s-live').style.display = '';
+    liveTimer = setInterval(loadData, 30000);
+  }
+});
+
+document.getElementById('btnLoad').addEventListener('click', loadData);
+
+document.getElementById('symbolInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') loadData();
+});
+
+document.getElementById('btnLog').addEventListener('click', () => {
+  const input = document.getElementById('noteInput');
+  const note  = input.value.trim();
+  if (!note || !candles.length) return;
+  const price = candles[candles.length - 1].c;
+  journal.push({
+    time:  new Date().toLocaleTimeString(),
+    price: price.toLocaleString('en-US', { maximumFractionDigits: 4 }),
+    sym:   currentSymbol,
+    tf:    currentTF,
+    note
+  });
+  input.value = '';
+  saveState();
+  renderJournal();
+});
+
+// ═══════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════
+initChart();
+loadData();
+</script>
+</body>
+</html>
